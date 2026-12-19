@@ -44,19 +44,14 @@ Phone-e **Android 9 ba tar beshi** lagbe.
 
 ## 3. USB cable diye use
 
-PC-te `windows` folder-ta copy korun. Phone-e app khule **USB cable / Wi-Fi** mode select korun. Tarpor duitar jekono ekta:
+1. PC-te `windows` folder-ta rakhun (`PhoneMouse.bat` ar `PhoneMouse.ps1`).
+2. Phone-e app khule **USB cable / Wi-Fi** mode select korun.
+3. Cable diye phone PC-te lagan.
+4. Phone-e **Settings > Network / Connections > Hotspot & tethering > USB tethering** ON korun.
+   (Cable na lagale ei option dhusor/off thake.)
+5. PC-te `PhoneMouse.bat` double-click korun. Script nije phone khuje nebe → "Connected!" dekhabe.
 
-**Option 1 — USB debugging (sobcheye stable)**
-1. Phone-e Developer options on korun (Settings > About phone > Build number 7 bar tap), tarpor **USB debugging** on.
-2. Google-er [platform-tools](https://developer.android.com/tools/releases/platform-tools) download kore unzip korun, `platform-tools` folder-ta `PhoneMouse.bat`-er pashe rakhun (ba `adb.exe` PATH-e thakle hobe).
-3. Cable lagan, phone-e "Allow USB debugging" → **Allow**.
-4. `PhoneMouse.bat` double-click korun → "Connected!" dekhabe.
-
-**Option 2 — USB tethering (adb lagbe na)**
-1. Cable lagan, phone-e **Settings > Hotspot & tethering > USB tethering** on korun.
-2. App-er status-e "Phone IP" dekhun (sadharonoto `rndis0` / `usb0` er pashe, jemon `192.168.42.129`).
-3. `PhoneMouse.bat` chalan, IP type korun.
-   (Shortcut: `PhoneMouse.bat 192.168.42.129`)
+adb (USB debugging) thakle seta-o automatically use hoy, kintu dorkar nei.
 
 ## 4. Wi-Fi diye use
 Phone ar PC ek-i Wi-Fi-te rakhun → app-e **USB cable / Wi-Fi** mode → `PhoneMouse.bat` chalan → app-e dekhano `wlan0` er IP type korun.

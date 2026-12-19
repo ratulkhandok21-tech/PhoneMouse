@@ -2,8 +2,11 @@
 # Not needed for Bluetooth mode (Windows treats the phone as a normal Bluetooth mouse).
 #
 # Usage:
-#   PhoneMouse.bat                 -> USB cable via adb (USB debugging on), or asks for the phone IP
-#   PhoneMouse.bat 192.168.42.129  -> connect to that phone IP (USB tethering or Wi-Fi)
+#   PhoneMouse.bat                 -> finds the phone automatically:
+#                                     1) USB tethering (cable, no extra software)
+#                                     2) adb (cable, USB debugging on) if adb.exe is available
+#                                     3) otherwise asks for the phone IP (Wi-Fi)
+#   PhoneMouse.bat 192.168.1.23    -> connect to that phone IP
 
 param(
     [string]$PhoneIP = "",
@@ -27,6 +30,37 @@ $RIGHTDOWN = 0x0008;  $RIGHTUP = 0x0010
 $MIDDLEDOWN = 0x0020; $MIDDLEUP = 0x0040
 $WHEEL = 0x0800
 
+function Test-PhonePort([string]$ip) {
+    $c = New-Object System.Net.Sockets.TcpClient
+    try {
+        $ok = $c.ConnectAsync($ip, $Port).Wait(700)
+        return ($ok -and $c.Connected)
+    } catch {
+        return $false
+    } finally {
+        $c.Close()
+    }
+}
+
+# USB tethering: the phone is the "gateway" of the USB network adapter.
+function Find-TetheredPhone {
+    $nics = [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
+        Where-Object { $_.OperationalStatus -eq "Up" }
+    foreach ($nic in $nics) {
+        foreach ($gw in $nic.GetIPProperties().GatewayAddresses) {
+            $ip = $gw.Address
+            if ($ip.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetwork) { continue }
+            $s = $ip.ToString()
+            if ($s -eq "0.0.0.0") { continue }
+            if (Test-PhonePort $s) {
+                Write-Host "Found phone on '$($nic.Description)' at $s" -ForegroundColor Green
+                return $s
+            }
+        }
+    }
+    return $null
+}
+
 function Find-Adb {
     $candidates = @(
         (Join-Path $PSScriptRoot "adb.exe"),
@@ -42,33 +76,44 @@ function Find-Adb {
 function Setup-AdbForward {
     $adb = Find-Adb
     if (-not $adb) { return $false }
-    Write-Host "Found adb: $adb"
     $devices = (& $adb devices 2>&1) | ForEach-Object { "$_" } | Select-String -Pattern "\tdevice$"
-    if (-not $devices) {
-        Write-Host "adb sees no phone. Check: cable plugged in, USB debugging ON, and tap 'Allow' on the phone." -ForegroundColor Yellow
-        return $false
-    }
+    if (-not $devices) { return $false }
     & $adb forward "tcp:$Port" "tcp:$Port" 2>&1 | Out-Null
-    Write-Host "USB cable link ready (adb forward tcp:$Port)." -ForegroundColor Green
+    Write-Host "USB link ready through adb." -ForegroundColor Green
     return $true
 }
 
-$targetHost = $PhoneIP
+function Find-Phone {
+    if ($PhoneIP) { return $PhoneIP }
+    $t = Find-TetheredPhone
+    if ($t) { return $t }
+    if (Setup-AdbForward) { return "127.0.0.1" }
+    return $null
+}
+
+Write-Host "=== Phone Mouse ===" -ForegroundColor Cyan
+Write-Host "On the phone: open Phone Mouse and choose 'USB cable / Wi-Fi'."
+Write-Host "Cable: plug it in and turn ON 'USB tethering' in the phone's settings."
+Write-Host ""
+
+$targetHost = $null
+for ($try = 1; $try -le 15 -and -not $targetHost; $try++) {
+    Write-Host "Looking for the phone... ($try)"
+    $targetHost = Find-Phone
+    if (-not $targetHost) { Start-Sleep -Seconds 2 }
+}
+
 if (-not $targetHost) {
-    if (Setup-AdbForward) {
-        $targetHost = "127.0.0.1"
-    } else {
-        Write-Host ""
-        Write-Host "No adb USB link. You can use USB tethering or Wi-Fi instead."
-        Write-Host "Look at the Phone Mouse app (USB cable / Wi-Fi mode) for 'Phone IP'."
-        $targetHost = Read-Host "Type the phone IP (example 192.168.42.129)"
-        $targetHost = $targetHost.Trim()
-        if (-not $targetHost) { Write-Host "No IP given. Exiting."; exit 1 }
-    }
+    Write-Host ""
+    Write-Host "Phone not found over the cable." -ForegroundColor Yellow
+    Write-Host "Check: 1) cable plugged in  2) USB tethering ON  3) app open in 'USB cable / Wi-Fi' mode."
+    Write-Host "For Wi-Fi instead, type the 'Phone IP' shown in the app (wlan0)."
+    $targetHost = (Read-Host "Phone IP (or just press Enter to quit)").Trim()
+    if (-not $targetHost) { exit 1 }
 }
 
 Write-Host ""
-Write-Host "Connecting to phone at ${targetHost}:$Port ... (Ctrl+C to quit)"
+Write-Host "Connecting to ${targetHost}:$Port ... (close this window to quit)"
 
 while ($true) {
     $client = $null
@@ -101,12 +146,15 @@ while ($true) {
                 }
             }
         }
-        Write-Host "Phone disconnected. Retrying..." -ForegroundColor Yellow
+        Write-Host "Phone disconnected. Reconnecting..." -ForegroundColor Yellow
     } catch {
-        Write-Host "Can't reach the phone yet (is the app open in 'USB cable / Wi-Fi' mode?). Retrying..." -ForegroundColor Yellow
+        Write-Host "Waiting for the phone (app open in 'USB cable / Wi-Fi' mode?)..." -ForegroundColor Yellow
     } finally {
         if ($client) { $client.Close() }
     }
     Start-Sleep -Seconds 2
-    if ($targetHost -eq "127.0.0.1") { Setup-AdbForward | Out-Null }
+    if (-not $PhoneIP) {
+        $again = Find-Phone
+        if ($again) { $targetHost = $again }
+    }
 }
